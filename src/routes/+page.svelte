@@ -1,8 +1,11 @@
 <script lang="ts">
   import Seo from '$lib/components/Seo.svelte';
+  import EventModal from '$lib/components/EventModal.svelte';
   import type { PageData } from './$types';
 
   let { data }: { data: PageData } = $props();
+
+  let showModal = $state(false);
 </script>
 
 <Seo
@@ -23,19 +26,35 @@
   </h1>
 </section>
 
-<!-- Event picture — one random picture at a time -->
+<!-- Event picture — one random picture at a time, opens the event modal -->
 {#if data.eventPicture}
   <section class="event-picture-section">
-    <figure class="event-picture">
+    <button
+      type="button"
+      class="event-picture"
+      aria-haspopup="dialog"
+      aria-expanded={showModal}
+      aria-label="More about {data.eventPicture.event.name}"
+      onclick={() => (showModal = true)}
+    >
       <img
         src={data.eventPicture.imageUrl}
-        alt={data.eventPicture.name}
+        alt={data.eventPicture.event.name}
         loading="lazy"
         decoding="async"
       />
-      <figcaption class="picture-name">{data.eventPicture.name}</figcaption>
-    </figure>
+      <span class="picture-name">{data.eventPicture.event.name}</span>
+    </button>
   </section>
+
+  {#if showModal}
+    <EventModal
+      event={data.eventPicture.event}
+      owner={false}
+      artists={data.artists}
+      onclose={() => (showModal = false)}
+    />
+  {/if}
 {/if}
 
 <style>
@@ -80,14 +99,26 @@
 
   .event-picture {
     position: relative;
+    display: block;
     overflow: hidden;
     width: 100%;
     max-width: var(--content-width);
     margin: 0 auto;
+    padding: 0;
+    font-family: inherit;
+    text-align: inherit;
+    color: inherit;
+    background: var(--bg-soft);
     border: 1px solid var(--line);
     border-radius: 0.5rem;
     aspect-ratio: 4 / 3;
-    background: var(--bg-soft);
+    cursor: pointer;
+    transition: border-color 0.2s var(--ease);
+  }
+
+  .event-picture:hover,
+  .event-picture:focus-visible {
+    border-color: var(--accent);
   }
 
   .event-picture img {

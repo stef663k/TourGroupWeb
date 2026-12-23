@@ -3,7 +3,7 @@ import { load } from './+page.server';
 
 /**
  * Minimal in-memory D1-stub der understøtter de SQL-forespørgsler
- * homepage-loadet bruger (events og event_images).
+ * homepage-loadet bruger (events, event_images og artists).
  */
 function createFakeD1() {
 	const events: {
@@ -28,6 +28,17 @@ function createFakeD1() {
 		content_type: string;
 		sort_order: number;
 		is_cover: number;
+		created_at: number;
+	}[] = [];
+	const artists: {
+		id: number;
+		name: string;
+		years: string | null;
+		details: string | null;
+		image_key: string | null;
+		image_content_type: string | null;
+		image_alt: string | null;
+		sort_order: number;
 		created_at: number;
 	}[] = [];
 
@@ -68,6 +79,13 @@ function createFakeD1() {
 						.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
 					return { results: rows as T[], success: true };
 				}
+				if (
+					q.startsWith(
+						'SELECT id, name, years, details, image_key, image_content_type, image_alt, sort_order, created_at FROM artists ORDER BY sort_order'
+					)
+				) {
+					return { results: artists as T[], success: true };
+				}
 				throw new Error(`Unsupported SQL: ${q}`);
 			}
 		};
@@ -78,6 +96,7 @@ function createFakeD1() {
 		prepare,
 		_events: events,
 		_images: images,
+		_artists: artists,
 		_seedEvent: (row: {
 			id: number;
 			slug: string;
@@ -111,6 +130,19 @@ function createFakeD1() {
 				is_cover: 0,
 				created_at: 0
 			});
+		},
+		_seedArtist: (row: { id: number; name: string }) => {
+			artists.push({
+				id: row.id,
+				name: row.name,
+				years: null,
+				details: null,
+				image_key: null,
+				image_content_type: null,
+				image_alt: null,
+				sort_order: 0,
+				created_at: 0
+			});
 		}
 	};
 }
@@ -123,12 +155,27 @@ type LoadResult = {
 	logoUrl: string;
 	heroBackgroundUrl: string;
 	eventPicture: {
-		id: number;
-		name: string;
-		date: string | null;
-		location: string | null;
+		event: {
+			id: number;
+			name: string;
+			event_date: string | null;
+			location: string | null;
+			details: string | null;
+			link: string | null;
+			link_label: string | null;
+			artist_id: number | null;
+			artistName: string | null;
+			images: {
+				id: number;
+				caption: string | null;
+				alt: string | null;
+				url: string;
+				isCover: boolean;
+			}[];
+		};
 		imageUrl: string;
 	} | null;
+	artists: { id: number; name: string }[];
 };
 
 async function runLoad(platform: unknown): Promise<LoadResult> {
@@ -202,25 +249,41 @@ describe('home load', () => {
 
 		const data = await runLoad(makePlatform(db));
 		expect(data.eventPicture).not.toBeNull();
-		expect([1, 2]).toContain(data.eventPicture?.id);
+		expect([1, 2]).toContain(data.eventPicture?.event.id);
 	});
 
-	it('vælger ét billede pr. valgt event og udelader events uden billeder', async () => {
+	it('udelader events uden billeder', async () => {
 		const db = createFakeD1();
-		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest', event_date: '2026-07-01', location: 'København' });
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
 		db._seedEvent({ id: 2, slug: 'tom', name: 'Tom' });
 		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
 		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/b.jpg' });
 
+		const data = await runLoad(makePlatform(db));
+		expect(data.eventPicture?.event.id).toBe(1);
+	});
+
+	it('sender hele eventet med så forsiden kan åbne eventmodalen', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest', event_date: '2026-07-01', location: 'København' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
+
 		const data = await runLoad(makePlatform(db, 'https://cdn.example.com'));
-		expect(data.eventPicture?.id).toBe(1);
-		expect(data.eventPicture?.name).toBe('Fest');
-		expect(data.eventPicture?.date).toBe('2026-07-01');
-		expect(data.eventPicture?.location).toBe('København');
-		expect([
-			'https://cdn.example.com/events/fest/a.jpg',
-			'https://cdn.example.com/events/fest/b.jpg'
-		]).toContain(data.eventPicture?.imageUrl);
+		expect(data.eventPicture?.event.id).toBe(1);
+		expect(data.eventPicture?.event.name).toBe('Fest');
+		expect(data.eventPicture?.event.event_date).toBe('2026-07-01');
+		expect(data.eventPicture?.event.location).toBe('København');
+		expect(data.eventPicture?.event.images).toEqual([
+			{
+				id: 10,
+				caption: null,
+				alt: null,
+				url: 'https://cdn.example.com/events/fest/a.jpg',
+				isCover: false
+			}
+		]);
+		// Det viste billede er et af eventets billeder.
+		expect(data.eventPicture?.imageUrl).toBe('https://cdn.example.com/events/fest/a.jpg');
 	});
 
 	it('bruger /images-ruten når ingen base-URL er sat', async () => {
@@ -230,5 +293,27 @@ describe('home load', () => {
 
 		const data = await runLoad(makePlatform(db));
 		expect(data.eventPicture?.imageUrl).toBe('/images/events/fest/a.jpg');
+	});
+
+	it('returnerer artists til eventmodalen', async () => {
+		const db = createFakeD1();
+		db._seedArtist({ id: 5, name: 'Faustix' });
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.artists).toEqual([{ id: 5, name: 'Faustix' }]);
+	});
+
+	it('kortlægger artistens navn på det valgte event', async () => {
+		const db = createFakeD1();
+		db._seedArtist({ id: 5, name: 'Faustix' });
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._events[0].artist_id = 5;
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.eventPicture?.event.artist_id).toBe(5);
+		expect(data.eventPicture?.event.artistName).toBe('Faustix');
 	});
 });
