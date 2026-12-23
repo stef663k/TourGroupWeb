@@ -24,10 +24,10 @@ export const load: PageServerLoad = async ({ platform }) => {
 	let events: Awaited<ReturnType<typeof listEvents>> = [];
 	try {
 		events = await listEvents(db);
-		} catch (err) {
+	} catch (err) {
 		console.error('Could not load events for homepage:', err);
 		return { logoUrl, heroBackgroundUrl, cycle: [], artists: [] };
-		}
+	}
 
 	// Each event is enriched with its artist name and images so the card can
 	// show a random picture and open the same EventModal as the events page.
@@ -69,4 +69,4 @@ export const load: PageServerLoad = async ({ platform }) => {
 		cycle,
 		artists: artists.map((a) => ({ id: a.id, name: a.name }))
 	};
-	};
+};
