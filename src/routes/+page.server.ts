@@ -1,7 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { publicImageUrl } from '$lib/server/storage';
 import { listEvents, listEventImages } from '$lib/server/db';
-import { pickEventPictures } from '$lib/shuffle';
+import { pickEventPicture } from '$lib/shuffle';
 
 const LOGO_KEY = 'logo/LogoNoBorder.png';
 const HERO_BACKGROUND_KEY = 'Lukas/HomeBackground.jpg';
@@ -20,18 +20,18 @@ export const load: PageServerLoad = async ({ platform }) => {
 	const heroBackgroundUrl = publicImageUrl(HERO_BACKGROUND_KEY, baseUrl);
 
 	const db = platform?.env?.DB;
-	if (!db) return { logoUrl, heroBackgroundUrl, eventPictures: [] };
+	if (!db) return { logoUrl, heroBackgroundUrl, eventPicture: null };
 
 	let events: Awaited<ReturnType<typeof listEvents>> = [];
 	try {
 		events = await listEvents(db);
 	} catch (err) {
 		console.error('Could not load events for homepage:', err);
-		return { logoUrl, heroBackgroundUrl, eventPictures: [] };
+		return { logoUrl, heroBackgroundUrl, eventPicture: null };
 	}
 
-	// For each event, load all its images and pick one at random. Events
-	// without images are skipped because there is nothing to show.
+	// For each event, load all its images so one can be picked at random.
+	// Events without images are skipped because there is nothing to show.
 	const eventsWithImages = await Promise.all(
 		events.map(async (event) => {
 			let images: Awaited<ReturnType<typeof listEventImages>> = [];
@@ -44,15 +44,18 @@ export const load: PageServerLoad = async ({ platform }) => {
 		})
 	);
 
-	const picked = pickEventPictures(eventsWithImages);
+	// One picture at a time: pick a single random event picture to show.
+	const picked = pickEventPicture(eventsWithImages);
 
-	const eventPictures: HomeEventPicture[] = picked.map(({ event, image }) => ({
-		id: event.id,
-		name: event.name,
-		date: event.event_date,
-		location: event.location,
-		imageUrl: publicImageUrl(image.r2_key, baseUrl)
-	}));
+	const eventPicture: HomeEventPicture | null = picked
+		? {
+				id: picked.event.id,
+				name: picked.event.name,
+				date: picked.event.event_date,
+				location: picked.event.location,
+				imageUrl: publicImageUrl(picked.image.r2_key, baseUrl)
+			}
+		: null;
 
-	return { logoUrl, heroBackgroundUrl, eventPictures };
+	return { logoUrl, heroBackgroundUrl, eventPicture };
 };

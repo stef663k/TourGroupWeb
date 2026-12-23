@@ -122,13 +122,13 @@ function makePlatform(db: unknown, r2PublicUrl?: string) {
 type LoadResult = {
 	logoUrl: string;
 	heroBackgroundUrl: string;
-	eventPictures: {
+	eventPicture: {
 		id: number;
 		name: string;
 		date: string | null;
 		location: string | null;
 		imageUrl: string;
-	}[];
+	} | null;
 };
 
 async function runLoad(platform: unknown): Promise<LoadResult> {
@@ -176,51 +176,23 @@ describe('home load', () => {
 		expect(data.heroBackgroundUrl).toBe('/images/Lukas/HomeBackground.jpg');
 	});
 
-	it('returnerer tom eventPictures når databasen mangler', async () => {
+	it('returnerer eventPicture = null når databasen mangler', async () => {
 		const data = await runLoad(undefined);
-		expect(data.eventPictures).toEqual([]);
+		expect(data.eventPicture).toBeNull();
 	});
 
-	it('returnerer tom eventPictures når databasen fejler', async () => {
+	it('returnerer eventPicture = null når databasen fejler', async () => {
 		const brokenDb = {
 			prepare() {
 				throw new Error('D1_ERROR: no such table: events');
 			}
 		};
 		const data = await runLoad(makePlatform(brokenDb));
-		expect(data.eventPictures).toEqual([]);
+		expect(data.eventPicture).toBeNull();
 		expect(errorSpy).toHaveBeenCalled();
 	});
 
-	it('vælger ét billede pr. event og udelader events uden billeder', async () => {
-		const db = createFakeD1();
-		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest', event_date: '2026-07-01', location: 'København' });
-		db._seedEvent({ id: 2, slug: 'tom', name: 'Tom' });
-		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
-		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/b.jpg' });
-
-		const data = await runLoad(makePlatform(db, 'https://cdn.example.com'));
-		expect(data.eventPictures).toHaveLength(1);
-		expect(data.eventPictures[0].id).toBe(1);
-		expect(data.eventPictures[0].name).toBe('Fest');
-		expect(data.eventPictures[0].date).toBe('2026-07-01');
-		expect(data.eventPictures[0].location).toBe('København');
-		expect([
-			'https://cdn.example.com/events/fest/a.jpg',
-			'https://cdn.example.com/events/fest/b.jpg'
-		]).toContain(data.eventPictures[0].imageUrl);
-	});
-
-	it('bruger /images-ruten når ingen base-URL er sat', async () => {
-		const db = createFakeD1();
-		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
-		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
-
-		const data = await runLoad(makePlatform(db));
-		expect(data.eventPictures[0].imageUrl).toBe('/images/events/fest/a.jpg');
-	});
-
-	it('viser én billede pr. event på tværs af flere events', async () => {
+	it('viser kun ét billede ad gangen', async () => {
 		const db = createFakeD1();
 		db._seedEvent({ id: 1, slug: 'a', name: 'A' });
 		db._seedEvent({ id: 2, slug: 'b', name: 'B' });
@@ -229,7 +201,34 @@ describe('home load', () => {
 		db._seedImage({ id: 20, event_id: 2, r2_key: 'events/b/1.jpg' });
 
 		const data = await runLoad(makePlatform(db));
-		expect(data.eventPictures).toHaveLength(2);
-		expect(data.eventPictures.map((p) => p.id).sort()).toEqual([1, 2]);
+		expect(data.eventPicture).not.toBeNull();
+		expect([1, 2]).toContain(data.eventPicture?.id);
+	});
+
+	it('vælger ét billede pr. valgt event og udelader events uden billeder', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest', event_date: '2026-07-01', location: 'København' });
+		db._seedEvent({ id: 2, slug: 'tom', name: 'Tom' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
+		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/b.jpg' });
+
+		const data = await runLoad(makePlatform(db, 'https://cdn.example.com'));
+		expect(data.eventPicture?.id).toBe(1);
+		expect(data.eventPicture?.name).toBe('Fest');
+		expect(data.eventPicture?.date).toBe('2026-07-01');
+		expect(data.eventPicture?.location).toBe('København');
+		expect([
+			'https://cdn.example.com/events/fest/a.jpg',
+			'https://cdn.example.com/events/fest/b.jpg'
+		]).toContain(data.eventPicture?.imageUrl);
+	});
+
+	it('bruger /images-ruten når ingen base-URL er sat', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.eventPicture?.imageUrl).toBe('/images/events/fest/a.jpg');
 	});
 });
