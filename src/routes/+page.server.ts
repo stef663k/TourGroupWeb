@@ -1,7 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { publicImageUrl } from '$lib/server/storage';
 import { listEvents, listEventImages, listArtists } from '$lib/server/db';
-import { pickEventPicture } from '$lib/shuffle';
+import { buildEventPictureCycle } from '$lib/shuffle';
 
 const LOGO_KEY = 'logo/LogoNoBorder.png';
 const HERO_BACKGROUND_KEY = 'Lukas/HomeBackground.jpg';
@@ -12,7 +12,7 @@ export const load: PageServerLoad = async ({ platform }) => {
 	const heroBackgroundUrl = publicImageUrl(HERO_BACKGROUND_KEY, baseUrl);
 
 	const db = platform?.env?.DB;
-	if (!db) return { logoUrl, heroBackgroundUrl, eventPicture: null, artists: [] };
+	if (!db) return { logoUrl, heroBackgroundUrl, cycle: [], artists: [] };
 
 	let artists: Awaited<ReturnType<typeof listArtists>> = [];
 	try {
@@ -24,13 +24,13 @@ export const load: PageServerLoad = async ({ platform }) => {
 	let events: Awaited<ReturnType<typeof listEvents>> = [];
 	try {
 		events = await listEvents(db);
-	} catch (err) {
+		} catch (err) {
 		console.error('Could not load events for homepage:', err);
-		return { logoUrl, heroBackgroundUrl, eventPicture: null, artists: [] };
-	}
+		return { logoUrl, heroBackgroundUrl, cycle: [], artists: [] };
+		}
 
-	// For each event, load all its images so one can be picked at random.
-	// Events without images are skipped because there is nothing to show.
+	// Each event is enriched with its artist name and images so the card can
+	// show a random picture and open the same EventModal as the events page.
 	const eventsWithImages = await Promise.all(
 		events.map(async (event) => {
 			let images: Awaited<ReturnType<typeof listEventImages>> = [];
@@ -54,22 +54,19 @@ export const load: PageServerLoad = async ({ platform }) => {
 		})
 	);
 
-	// One picture at a time: pick a single random event picture to show.
-	// The picked image becomes the card picture; the full event travels along
-	// so the card can open the same EventModal as the events page.
-	const picked = pickEventPicture(eventsWithImages);
+	// Events without images have nothing to show, so they cannot be picked.
+	const eventsWithPictures = eventsWithImages.filter((event) => event.images.length > 0);
 
-	const eventPicture = picked
-		? {
-				event: picked.event,
-				imageUrl: picked.image.url
-			}
-		: null;
+	// Build the rotation cycle on the server so server rendering and client
+	// hydration start on the same picture. The cycle pairs each event with one
+	// random image of its own and shuffles the order, so the homepage walks
+	// through every event before repeating.
+	const cycle = buildEventPictureCycle(eventsWithPictures);
 
 	return {
 		logoUrl,
 		heroBackgroundUrl,
-		eventPicture,
+		cycle,
 		artists: artists.map((a) => ({ id: a.id, name: a.name }))
 	};
-};
+	};

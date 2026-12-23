@@ -5,7 +5,30 @@
 
   let { data }: { data: PageData } = $props();
 
+  // How often the homepage picture changes. 10 seconds is long enough to
+  // read the event name, short enough to feel like a living highlight.
+  const ROTATE_MS = 10_000;
+
   let showModal = $state(false);
+
+  // The server built a shuffled rotation cycle of events (one random image
+  // per event). The homepage walks the cycle and starts over at the end, so
+  // every event gets a turn before the cycle repeats.
+  let cycle = $derived(data.cycle);
+  let index = $state(0);
+
+  let current = $derived(cycle.length > 0 ? cycle[index % cycle.length] : null);
+
+  // Rotate the picture on an interval. The timer only runs while the modal is
+  // closed, so the event a visitor is reading never changes underneath them.
+  $effect(() => {
+    if (cycle.length <= 1 || showModal) return;
+
+    const timer = setInterval(() => {
+      index = (index + 1) % cycle.length;
+    }, ROTATE_MS);
+    return () => clearInterval(timer);
+  });
 </script>
 
 <Seo
@@ -26,30 +49,30 @@
   </h1>
 </section>
 
-<!-- Event picture — one random picture at a time, opens the event modal -->
-{#if data.eventPicture}
+<!-- Event picture — one random picture at a time, rotates, opens the event modal -->
+{#if current}
   <section class="event-picture-section">
     <button
       type="button"
       class="event-picture"
       aria-haspopup="dialog"
       aria-expanded={showModal}
-      aria-label="More about {data.eventPicture.event.name}"
+      aria-label="More about {current.event.name}"
       onclick={() => (showModal = true)}
     >
       <img
-        src={data.eventPicture.imageUrl}
-        alt={data.eventPicture.event.name}
+        src={current.image.url}
+        alt={current.event.name}
         loading="lazy"
         decoding="async"
       />
-      <span class="picture-name">{data.eventPicture.event.name}</span>
+      <span class="picture-name">{current.event.name}</span>
     </button>
   </section>
 
   {#if showModal}
     <EventModal
-      event={data.eventPicture.event}
+      event={current.event}
       owner={false}
       artists={data.artists}
       onclose={() => (showModal = false)}

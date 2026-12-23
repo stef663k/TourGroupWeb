@@ -1,9 +1,9 @@
 /**
  * Hjælpefunktioner til tilfældig udvælgelse af event-billeder på forsiden.
  *
- * Forsiden viser ét tilfældigt billede ad gangen. Funktionerne er rene (de
- * muterer ikke input) og tager en valgfri `random`, så de kan testes
- * deterministisk.
+ * Forsiden viser ét tilfældigt billede ad gangen og roterer løbende igennem
+ * events. Funktionerne er rene (de muterer ikke input) og tager en valgfri
+ * `random`, så de kan testes deterministisk.
  */
 
 /**
@@ -40,4 +40,40 @@ export function pickEventPicture<TEvent extends { images: readonly unknown[] }>(
     }
   }
   return pickRandom(candidates, random);
+}
+
+/**
+ * Bygger en blandet rækkefølge af alle events med billeder, hvor hvert event
+ * optræder én gang og bliver parret med ét tilfældigt af sine billeder.
+ *
+ * Forsiden går gennem denne liste én ad gangen og starter forfra bagefter,
+ * så alle events kommer i spil, inden historien gentages. Events uden
+ * billeder udelades.
+ */
+export function buildEventPictureCycle<TEvent extends { images: readonly unknown[] }>(
+  events: readonly TEvent[],
+  random: () => number = Math.random
+): { event: TEvent; image: TEvent['images'][number] }[] {
+  const entries: { event: TEvent; image: TEvent['images'][number] }[] = [];
+  for (const event of events) {
+    const image = pickRandom(event.images, random);
+    if (image !== undefined) {
+      entries.push({ event, image });
+    }
+  }
+
+  return shuffleEntries(entries, random);
+  }
+
+/**
+ * Fisher–Yates-blanding af en liste (returnerer en ny liste).
+ */
+function shuffleEntries<T>(items: readonly T[], random: () => number): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    const safeJ = Math.min(Math.max(j, 0), i);
+    [result[i], result[safeJ]] = [result[safeJ], result[i]];
+  }
+  return result;
 }

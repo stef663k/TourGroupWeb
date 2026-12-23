@@ -151,30 +151,29 @@ function makePlatform(db: unknown, r2PublicUrl?: string) {
 	return { env: { DB: db, R2_PUBLIC_URL: r2PublicUrl } } as App.Platform;
 }
 
+type HomeEvent = {
+	id: number;
+	name: string;
+	event_date: string | null;
+	location: string | null;
+	details: string | null;
+	link: string | null;
+	link_label: string | null;
+	artist_id: number | null;
+	artistName: string | null;
+	images: {
+		id: number;
+		caption: string | null;
+		alt: string | null;
+		url: string;
+		isCover: boolean;
+	}[];
+};
+
 type LoadResult = {
 	logoUrl: string;
 	heroBackgroundUrl: string;
-	eventPicture: {
-		event: {
-			id: number;
-			name: string;
-			event_date: string | null;
-			location: string | null;
-			details: string | null;
-			link: string | null;
-			link_label: string | null;
-			artist_id: number | null;
-			artistName: string | null;
-			images: {
-				id: number;
-				caption: string | null;
-				alt: string | null;
-				url: string;
-				isCover: boolean;
-			}[];
-		};
-		imageUrl: string;
-	} | null;
+	cycle: { event: HomeEvent; image: HomeEvent['images'][number] }[];
 	artists: { id: number; name: string }[];
 };
 
@@ -223,57 +222,61 @@ describe('home load', () => {
 		expect(data.heroBackgroundUrl).toBe('/images/Lukas/HomeBackground.jpg');
 	});
 
-	it('returnerer eventPicture = null når databasen mangler', async () => {
+	it('returnerer en tom cyklus når databasen mangler', async () => {
 		const data = await runLoad(undefined);
-		expect(data.eventPicture).toBeNull();
+		expect(data.cycle).toEqual([]);
 	});
 
-	it('returnerer eventPicture = null når databasen fejler', async () => {
+	it('returnerer en tom cyklus når databasen fejler', async () => {
 		const brokenDb = {
 			prepare() {
 				throw new Error('D1_ERROR: no such table: events');
 			}
 		};
 		const data = await runLoad(makePlatform(brokenDb));
-		expect(data.eventPicture).toBeNull();
+		expect(data.cycle).toEqual([]);
 		expect(errorSpy).toHaveBeenCalled();
 	});
 
-	it('viser kun ét billede ad gangen', async () => {
-		const db = createFakeD1();
-		db._seedEvent({ id: 1, slug: 'a', name: 'A' });
-		db._seedEvent({ id: 2, slug: 'b', name: 'B' });
-		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/a/1.jpg' });
-		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/a/2.jpg' });
-		db._seedImage({ id: 20, event_id: 2, r2_key: 'events/b/1.jpg' });
-
-		const data = await runLoad(makePlatform(db));
-		expect(data.eventPicture).not.toBeNull();
-		expect([1, 2]).toContain(data.eventPicture?.event.id);
-	});
-
-	it('udelader events uden billeder', async () => {
+	it('udelader events uden billeder fra cyklussen', async () => {
 		const db = createFakeD1();
 		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
 		db._seedEvent({ id: 2, slug: 'tom', name: 'Tom' });
 		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
-		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/b.jpg' });
 
 		const data = await runLoad(makePlatform(db));
-		expect(data.eventPicture?.event.id).toBe(1);
+		expect(data.cycle.map((entry) => entry.event.id)).toEqual([1]);
 	});
 
-	it('sender hele eventet med så forsiden kan åbne eventmodalen', async () => {
+	it('parrer hvert event med ét af dets egne billeder', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
+		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/b.jpg' });
+
+		const data = await runLoad(makePlatform(db, 'https://cdn.example.com'));
+		expect(data.cycle).toHaveLength(1);
+		expect(data.cycle[0].event.images).toContain(data.cycle[0].image);
+		expect([
+			'https://cdn.example.com/events/fest/a.jpg',
+			'https://cdn.example.com/events/fest/b.jpg'
+		]).toContain(data.cycle[0].image.url);
+	});
+
+	it('sender eventet med metadata så forsiden kan rotere og åbne modalen', async () => {
 		const db = createFakeD1();
 		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest', event_date: '2026-07-01', location: 'København' });
 		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
 
 		const data = await runLoad(makePlatform(db, 'https://cdn.example.com'));
-		expect(data.eventPicture?.event.id).toBe(1);
-		expect(data.eventPicture?.event.name).toBe('Fest');
-		expect(data.eventPicture?.event.event_date).toBe('2026-07-01');
-		expect(data.eventPicture?.event.location).toBe('København');
-		expect(data.eventPicture?.event.images).toEqual([
+		const event = data.cycle[0].event;
+		expect(event).toMatchObject({
+			id: 1,
+			name: 'Fest',
+			event_date: '2026-07-01',
+			location: 'København'
+		});
+		expect(event.images).toEqual([
 			{
 				id: 10,
 				caption: null,
@@ -282,8 +285,6 @@ describe('home load', () => {
 				isCover: false
 			}
 		]);
-		// Det viste billede er et af eventets billeder.
-		expect(data.eventPicture?.imageUrl).toBe('https://cdn.example.com/events/fest/a.jpg');
 	});
 
 	it('bruger /images-ruten når ingen base-URL er sat', async () => {
@@ -292,7 +293,7 @@ describe('home load', () => {
 		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
 
 		const data = await runLoad(makePlatform(db));
-		expect(data.eventPicture?.imageUrl).toBe('/images/events/fest/a.jpg');
+		expect(data.cycle[0].image.url).toBe('/images/events/fest/a.jpg');
 	});
 
 	it('returnerer artists til eventmodalen', async () => {
@@ -305,7 +306,7 @@ describe('home load', () => {
 		expect(data.artists).toEqual([{ id: 5, name: 'Faustix' }]);
 	});
 
-	it('kortlægger artistens navn på det valgte event', async () => {
+	it('kortlægger artistens navn på eventet', async () => {
 		const db = createFakeD1();
 		db._seedArtist({ id: 5, name: 'Faustix' });
 		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
@@ -313,7 +314,19 @@ describe('home load', () => {
 		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/a.jpg' });
 
 		const data = await runLoad(makePlatform(db));
-		expect(data.eventPicture?.event.artist_id).toBe(5);
-		expect(data.eventPicture?.event.artistName).toBe('Faustix');
+		expect(data.cycle[0].event.artist_id).toBe(5);
+		expect(data.cycle[0].event.artistName).toBe('Faustix');
+	});
+
+	it('leverer ét element pr. event med billeder i cyklussen', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'a', name: 'A' });
+		db._seedEvent({ id: 2, slug: 'b', name: 'B' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/a/1.jpg' });
+		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/a/2.jpg' });
+		db._seedImage({ id: 20, event_id: 2, r2_key: 'events/b/1.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.cycle.map((entry) => entry.event.id).sort()).toEqual([1, 2]);
 	});
 });
