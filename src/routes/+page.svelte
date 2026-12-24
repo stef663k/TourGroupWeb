@@ -9,7 +9,10 @@
   // read the event name, short enough to feel like a living highlight.
   const ROTATE_MS = 10_000;
 
-  let showModal = $state(false);
+  // Which event's modal is open (null when closed). The grid shows every
+  // event's picture at once, so the modal is keyed by the entry that was
+  // clicked instead of a single global selection.
+  let activeEntry = $state<(typeof data.cycle)[number] | null>(null);
 
   // The server built a shuffled rotation cycle of events (one random image
   // per event). The homepage walks the cycle and starts over at the end, so
@@ -22,7 +25,7 @@
   // Rotate the picture on an interval. The timer only runs while the modal is
   // closed, so the event a visitor is reading never changes underneath them.
   $effect(() => {
-    if (cycle.length <= 1 || showModal) return;
+    if (cycle.length <= 1 || activeEntry) return;
 
     const timer = setInterval(() => {
       index = (index + 1) % cycle.length;
@@ -49,33 +52,41 @@
   </h1>
 </section>
 
-<!-- Event picture — one random picture at a time, rotates, opens the event modal -->
-{#if current}
-  <section class="event-picture-section">
-    <button
-      type="button"
-      class="event-picture"
-      aria-haspopup="dialog"
-      aria-expanded={showModal}
-      aria-label="More about {current.event.name}"
-      onclick={() => (showModal = true)}
-    >
-      <img
-        src={current.image.url}
-        alt={current.event.name}
-        loading="lazy"
-        decoding="async"
-      />
-      <span class="picture-name">{current.event.name}</span>
-    </button>
+<!-- Event pictures — a dense tile grid of every event's photo. Each tile
+     opens the event modal for the event it belongs to. -->
+{#if cycle.length > 0}
+  <section class="event-pictures-section">
+    <ul class="event-pictures">
+      {#each cycle as entry (entry.event.id)}
+        <li>
+          <button
+            type="button"
+            class="event-picture"
+            class:featured={current?.event.id === entry.event.id}
+            aria-haspopup="dialog"
+            aria-expanded={activeEntry?.event.id === entry.event.id}
+            aria-label="More about {entry.event.name}"
+            onclick={() => (activeEntry = entry)}
+          >
+            <img
+              src={entry.image.url}
+              alt={entry.event.name}
+              loading="lazy"
+              decoding="async"
+            />
+            <span class="picture-name">{entry.event.name}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
   </section>
 
-  {#if showModal}
+  {#if activeEntry}
     <EventModal
-      event={current.event}
+      event={activeEntry.event}
       owner={false}
       artists={data.artists}
-      onclose={() => (showModal = false)}
+      onclose={() => (activeEntry = null)}
     />
   {/if}
 {/if}
@@ -116,8 +127,31 @@
     position: relative;
   }
 
-  .event-picture-section {
+  .event-pictures-section {
     padding-top: 0;
+  }
+
+  /* Tæt billedemosaik: billederne ligger i en kompakt, fuldbredt grid med
+     smalle mellemrum, så forsiden får en portfolio-følelse. */
+  .event-pictures {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: clamp(0.25rem, 1vw, 0.5rem);
+    width: 100%;
+    max-width: var(--max-width);
+    margin: 0 auto;
+  }
+
+  @media (min-width: 720px) {
+    .event-pictures {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .event-pictures li {
+    min-width: 0;
   }
 
   .event-picture {
@@ -125,8 +159,7 @@
     display: block;
     overflow: hidden;
     width: 100%;
-    max-width: var(--content-width);
-    margin: 0 auto;
+    height: 100%;
     padding: 0;
     font-family: inherit;
     text-align: inherit;
@@ -144,11 +177,23 @@
     border-color: var(--accent);
   }
 
+  /* Det billede der aktuelt står på tur i rotationen får et accent-omrids, så
+     mønstret stadig "ånder", selvom alle billeder er synlige på én gang. */
+  .event-picture.featured {
+    border-color: var(--accent);
+  }
+
   .event-picture img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: transform 0.4s var(--ease);
+  }
+
+  .event-picture:hover img,
+  .event-picture:focus-visible img {
+    transform: scale(1.05);
   }
 
   .picture-name {
@@ -156,10 +201,10 @@
     left: 0;
     right: 0;
     bottom: 0;
-    padding: 0.6rem 0.5rem;
+    padding: 0.5rem 0.4rem;
     background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
     color: var(--fg);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 500;
     letter-spacing: 0.02em;
     text-align: center;
