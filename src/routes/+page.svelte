@@ -5,42 +5,43 @@
 
   let { data }: { data: PageData } = $props();
 
-  // The grid pages through the event pictures a screen at a time, like the
-  // paginated gallery on cmy.dk. A page holds as many tiles as fit the
-  // columns × the fixed row height.
+  // Paginated picture grid.
   const COLUMNS_DESKTOP = 3;
   const COLUMNS_MOBILE = 2;
   const ROWS_PER_PAGE = 3;
 
-  // How long a page stays on screen before the next one slides in.
+  // Time before the next page slides in.
   const SLIDE_MS = 5_000;
 
-  // Which event's modal is open (null when closed).
+  // The event whose modal is open.
   let activeEntry = $state<(typeof data.cycle)[number] | null>(null);
 
-  // The server built a shuffled rotation cycle of events (one random image
-  // per event). We chunk it into fixed-size pages so the gallery can slide
-  // between them without repeating an event within a page.
   let cycle = $derived(data.cycle);
 
-  // Page size depends on viewport: the grid is 3 columns on desktop and 2 on
-  // mobile, and we fix 3 rows per page whatever the width.
+  // Page size depends on the number of columns.
   let columns = $state(COLUMNS_DESKTOP);
   let pageSize = $derived(columns * ROWS_PER_PAGE);
   let pageCount = $derived(Math.max(1, Math.ceil(cycle.length / pageSize)));
   let page = $state(0);
+
+  // The visible entries get re-shuffled on every slide, so the grid keeps
+  // showing new pictures instead of only moving a highlight.
+  let order = $state<number[]>([]);
+  let shuffled = $derived(order.length === cycle.length ? order.map((i) => cycle[i]) : [...cycle]);
   let paged = $derived(
     pageCount <= 1
-      ? [cycle]
-      : Array.from({ length: pageCount }, (_, i) => cycle.slice(i * pageSize, (i + 1) * pageSize))
+      ? [shuffled]
+      : Array.from({ length: pageCount }, (_, i) =>
+          shuffled.slice(i * pageSize, (i + 1) * pageSize)
+        )
   );
 
-  // Keep the paging index inside bounds when the page count shrinks.
+  // Reset the page if it falls out of bounds.
   $effect(() => {
     if (page >= pageCount) page = 0;
   });
 
-  // Track the breakpoint so the page size matches the rendered grid.
+  // Keep the column count in sync with the breakpoint.
   $effect(() => {
     if (typeof window === 'undefined') return;
     const mq = window.matchMedia('(min-width: 720px)');
@@ -52,19 +53,29 @@
     return () => mq.removeEventListener('change', apply);
   });
 
-  // Slide to the next page on an interval. The timer pauses while a modal is
-  // open and when there is only one page, so the picture a visitor is reading
-  // never changes underneath them.
+  function reshuffle() {
+    const indices = cycle.map((_, i) => i);
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    order = indices;
+  }
+
+  // Advance to the next page on a timer, re-shuffling the pictures (paused
+  // while a modal is open).
   $effect(() => {
-    if (pageCount <= 1 || activeEntry) return;
+    if (cycle.length <= 1 || activeEntry) return;
 
     const timer = setInterval(() => {
+      reshuffle();
       page = (page + 1) % pageCount;
     }, SLIDE_MS);
     return () => clearInterval(timer);
   });
 
   function goToPage(next: number) {
+    reshuffle();
     page = (next + pageCount) % pageCount;
   }
 </script>
@@ -76,7 +87,7 @@
   image={data.logoUrl}
 />
 
-<!-- Fast baggrundsbillede der dækker hele siden og følger med ved scroll -->
+<!-- Fixed background image -->
 <div class="page-bg" aria-hidden="true" style="--hero-bg: url({data.heroBackgroundUrl});"></div>
 
 <!-- Hero -->
@@ -87,9 +98,7 @@
   </h1>
 </section>
 
-<!-- Event pictures — a paginated grid that slides to the next page of
-     pictures every few seconds. Each tile opens the event modal for the
-     event it belongs to. -->
+<!-- Paginated picture grid -->
 {#if cycle.length > 0}
   <section class="event-pictures-section">
     <div
@@ -168,8 +177,7 @@
     margin-inline: auto;
   }
 
-  /* Fast baggrundsbillede der dækker hele viewporten og bliver siddende
-     mens indholdet ruller forbi ovenpå. */
+  /* Fixed background image. */
   .page-bg {
     position: fixed;
     inset: 0;
@@ -182,7 +190,7 @@
     pointer-events: none;
   }
 
-  /* Dæmpende lag så teksten forbliver læsbar ovenpå billedet. */
+  /* Dimming layer for readability. */
   .page-bg::after {
     content: '';
     position: absolute;
@@ -190,7 +198,6 @@
     background: rgba(10, 10, 10, 0.72);
   }
 
-  /* Hero er nu blot indhold ovenpå det faste baggrundsbillede. */
   .hero {
     position: relative;
   }
@@ -199,9 +206,7 @@
     padding-top: 0;
   }
 
-  /* Pagineret billed-galleri: hver side fylder viewport-højden og glider ind
-     fra næste side på skift. Mellemrum og kolonner følger cmy.dk-galleriet
-     (3 kolonner / 4px spacing på desktop). */
+  /* Viewport for the sliding picture pages. */
   .event-pictures {
     position: relative;
     overflow: hidden;
@@ -275,8 +280,7 @@
     transform: scale(1.04);
   }
 
-  /* Panel med event-navnet der toner frem over billedet ved hover, som
-     galleriets overlay på cmy.dk. */
+  /* Hover overlay with the event name. */
   .picture-panel {
     position: absolute;
     inset: 0;
@@ -285,12 +289,14 @@
     padding: 0.6rem 0.7rem;
     background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0) 46%);
     opacity: 0;
-    transition: opacity 0.3s var(--ease);
+    visibility: hidden;
+    transition: opacity 0.3s var(--ease), visibility 0.3s var(--ease);
   }
 
   .event-picture:hover .picture-panel,
   .event-picture:focus-visible .picture-panel {
     opacity: 1;
+    visibility: visible;
   }
 
   .picture-name {
@@ -303,8 +309,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* Pile til at bladre mellem siderne; halvgennemsigtige og fremtræder ved
-     hover, som på referencen. */
+  /* Prev/next page arrows. */
   .event-pictures-nav {
     position: absolute;
     inset: 0;

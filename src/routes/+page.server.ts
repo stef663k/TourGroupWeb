@@ -6,11 +6,7 @@ import { buildEventPictureCycle } from '$lib/shuffle';
 const LOGO_KEY = 'logo/LogoNoBorder.png';
 const HERO_BACKGROUND_KEY = 'Lukas/HomeBackground.jpg';
 
-/**
- * Only event-owned images are valid event pictures. Artist profile pictures
- * live under `Artist/` and must never be shown as an event picture, even if an
- * event_images row somehow points at one.
- */
+/** Only event-owned images are valid event pictures. */
 function isEventImageKey(r2Key: string): boolean {
 	return r2Key.startsWith('events/') || r2Key.startsWith('eventModal/');
 }
@@ -38,8 +34,7 @@ export const load: PageServerLoad = async ({ platform }) => {
 		return { logoUrl, heroBackgroundUrl, cycle: [], artists: [] };
 	}
 
-	// Each event is enriched with its artist name and images so the card can
-	// show a random picture and open the same EventModal as the events page.
+	// Enrich each event with its artist name and images.
 	const eventsWithImages = await Promise.all(
 		events.map(async (event) => {
 			let images: Awaited<ReturnType<typeof listEventImages>> = [];
@@ -65,21 +60,15 @@ export const load: PageServerLoad = async ({ platform }) => {
 		})
 	);
 
-	// The homepage rotation only uses the extra photos uploaded inside the event
-	// modal. The cover photo is the one uploaded when the event was created and
-	// is already shown on the event card, so it must never enter the shuffle.
+	// The shuffle never uses cover photos.
 	const eventsWithShufflePictures = eventsWithImages
 		.map((event) => ({
 			...event,
 			images: event.images.filter((image) => !image.isCover)
 		}))
-		// Events whose only picture is the cover photo have nothing left to show.
 		.filter((event) => event.images.length > 0);
 
-	// Build the rotation cycle on the server so server rendering and client
-	// hydration start on the same picture. The cycle pairs each event with one
-	// random image of its own and shuffles the order, so the homepage walks
-	// through every event before repeating.
+	// Built on the server so SSR and hydration start on the same picture.
 	const cycle = buildEventPictureCycle(eventsWithShufflePictures);
 
 	return {

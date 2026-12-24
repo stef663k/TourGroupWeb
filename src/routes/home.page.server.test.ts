@@ -1,10 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { load } from './+page.server';
 
-/**
- * Minimal in-memory D1-stub der understøtter de SQL-forespørgsler
- * homepage-loadet bruger (events, event_images og artists).
- */
+/** Minimal in-memory D1 stub for the homepage queries. */
 function createFakeD1() {
 	const events: {
 		id: number;
