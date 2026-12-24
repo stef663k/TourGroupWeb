@@ -6,6 +6,15 @@ import { buildEventPictureCycle } from '$lib/shuffle';
 const LOGO_KEY = 'logo/LogoNoBorder.png';
 const HERO_BACKGROUND_KEY = 'Lukas/HomeBackground.jpg';
 
+/**
+ * Only event-owned images are valid event pictures. Artist profile pictures
+ * live under `Artist/` and must never be shown as an event picture, even if an
+ * event_images row somehow points at one.
+ */
+function isEventImageKey(r2Key: string): boolean {
+	return r2Key.startsWith('events/') || r2Key.startsWith('eventModal/');
+}
+
 export const load: PageServerLoad = async ({ platform }) => {
 	const baseUrl = platform?.env?.R2_PUBLIC_URL;
 	const logoUrl = publicImageUrl(LOGO_KEY, baseUrl);
@@ -44,7 +53,7 @@ export const load: PageServerLoad = async ({ platform }) => {
 				...event,
 				artistName: artist?.name ?? null,
 				images: images
-					.filter((img) => Boolean(img.r2_key))
+					.filter((img) => isEventImageKey(img.r2_key ?? ''))
 					.map((img) => ({
 						id: img.id,
 						caption: img.caption,
@@ -56,14 +65,22 @@ export const load: PageServerLoad = async ({ platform }) => {
 		})
 	);
 
-	// Events without images have nothing to show, so they cannot be picked.
-	const eventsWithPictures = eventsWithImages.filter((event) => event.images.length > 0);
+	// The homepage rotation only uses the extra photos uploaded inside the event
+	// modal. The cover photo is the one uploaded when the event was created and
+	// is already shown on the event card, so it must never enter the shuffle.
+	const eventsWithShufflePictures = eventsWithImages
+		.map((event) => ({
+			...event,
+			images: event.images.filter((image) => !image.isCover)
+		}))
+		// Events whose only picture is the cover photo have nothing left to show.
+		.filter((event) => event.images.length > 0);
 
 	// Build the rotation cycle on the server so server rendering and client
 	// hydration start on the same picture. The cycle pairs each event with one
 	// random image of its own and shuffles the order, so the homepage walks
 	// through every event before repeating.
-	const cycle = buildEventPictureCycle(eventsWithPictures);
+	const cycle = buildEventPictureCycle(eventsWithShufflePictures);
 
 	return {
 		logoUrl,

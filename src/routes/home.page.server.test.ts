@@ -118,7 +118,7 @@ function createFakeD1() {
 				created_at: 0
 			});
 		},
-		_seedImage: (row: { id: number; event_id: number; r2_key: string }) => {
+		_seedImage: (row: { id: number; event_id: number; r2_key: string; is_cover?: boolean }) => {
 			images.push({
 				id: row.id,
 				event_id: row.event_id,
@@ -127,7 +127,7 @@ function createFakeD1() {
 				alt: null,
 				content_type: 'image/jpeg',
 				sort_order: 0,
-				is_cover: 0,
+				is_cover: row.is_cover ? 1 : 0,
 				created_at: 0
 			});
 		},
@@ -257,6 +257,61 @@ describe('home load', () => {
 
 		const data = await runLoad(makePlatform(db));
 		expect(data.cycle.map((entry) => entry.event.id)).toEqual([2]);
+	});
+
+	it('udelader billeder der peger på en artist-profilbillede-nøgle', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedEvent({ id: 2, slug: 'tom', name: 'Tom' });
+		// Event 1's billede peger ved en fejl på en artist-nøgle.
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'Artist/faustix/abc.jpg' });
+		db._seedImage({ id: 20, event_id: 2, r2_key: 'events/tom/a.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.cycle.map((entry) => entry.event.id)).toEqual([2]);
+	});
+
+	it('tillader eventModal-nøgler som event-billeder', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'eventModal/fest/abc.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.cycle.map((entry) => entry.event.id)).toEqual([1]);
+	});
+
+	it('udelader cover-billedet fra cyklussen så det aldrig vises i shuffle', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/cover.jpg', is_cover: true });
+		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/extra.jpg' });
+
+		const data = await runLoad(makePlatform(db, 'https://cdn.example.com'));
+		expect(data.cycle).toHaveLength(1);
+		expect(data.cycle[0].image.url).toBe('https://cdn.example.com/events/fest/extra.jpg');
+		expect(data.cycle[0].image.isCover).toBe(false);
+	});
+
+	it('udelader events hvis eneste billede er cover-billedet', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedEvent({ id: 2, slug: 'fest2', name: 'Fest 2' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/cover.jpg', is_cover: true });
+		db._seedImage({ id: 20, event_id: 2, r2_key: 'events/fest2/cover.jpg', is_cover: true });
+		db._seedImage({ id: 21, event_id: 2, r2_key: 'events/fest2/extra.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.cycle.map((entry) => entry.event.id)).toEqual([2]);
+	});
+
+	it('fjerner cover-billedet helt fra eventets billedliste i cyklussen', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: 'events/fest/cover.jpg', is_cover: true });
+		db._seedImage({ id: 11, event_id: 1, r2_key: 'events/fest/extra.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.cycle[0].event.images.map((image) => image.id)).toEqual([11]);
 	});
 
 	it('parrer hvert event med ét af dets egne billeder', async () => {
