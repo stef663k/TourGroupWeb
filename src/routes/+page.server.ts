@@ -43,13 +43,15 @@ export const load: PageServerLoad = async ({ platform }) => {
 			return {
 				...event,
 				artistName: artist?.name ?? null,
-				images: images.map((img) => ({
-					id: img.id,
-					caption: img.caption,
-					alt: img.alt,
-					isCover: img.is_cover === 1,
-					url: publicImageUrl(img.r2_key, baseUrl)
-				}))
+				images: images
+					.filter((img) => Boolean(img.r2_key))
+					.map((img) => ({
+						id: img.id,
+						caption: img.caption,
+						alt: img.alt,
+						isCover: img.is_cover === 1,
+						url: publicImageUrl(img.r2_key, baseUrl)
+					}))
 			};
 		})
 	);

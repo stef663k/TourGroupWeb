@@ -248,6 +248,17 @@ describe('home load', () => {
 		expect(data.cycle.map((entry) => entry.event.id)).toEqual([1]);
 	});
 
+	it('udelader events hvis billeder mangler en R2-nøgle', async () => {
+		const db = createFakeD1();
+		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
+		db._seedEvent({ id: 2, slug: 'tom', name: 'Tom' });
+		db._seedImage({ id: 10, event_id: 1, r2_key: '' });
+		db._seedImage({ id: 20, event_id: 2, r2_key: 'events/tom/a.jpg' });
+
+		const data = await runLoad(makePlatform(db));
+		expect(data.cycle.map((entry) => entry.event.id)).toEqual([2]);
+	});
+
 	it('parrer hvert event med ét af dets egne billeder', async () => {
 		const db = createFakeD1();
 		db._seedEvent({ id: 1, slug: 'fest', name: 'Fest' });
